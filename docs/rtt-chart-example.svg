@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-labelledby="title desc">
+<title id="title">WebRTC RTCDataChannel speed vs RTT example</title>
+<desc id="desc">Median MiB per second across RTT values for Docker tc delay and UDP relay delay. 0ms is the no-added-delay baseline for each mode.</desc>
+<rect width="100%" height="100%" fill="#ffffff" />
+<style>
+text { font-family: Arial, sans-serif; fill: #20242a; font-size: 14px; }
+.axis { stroke: #20242a; stroke-width: 1.5; }
+.label { font-size: 16px; font-weight: 700; }
+.title { font-size: 20px; font-weight: 700; }
+</style>
+<text x="82" y="31" class="title">RTCDataChannel speed vs RTT</text>
+<text x="82" y="55">Median payload throughput for selected WebRTC delay modes.</text>
+<text x="82" y="75">0ms is the no-added-delay baseline for each mode.</text>
+<line x1="82" y1="92" x2="116" y2="92" stroke="#1f77b4" stroke-width="3" />
+<text x="126" y="97">Docker tc delay</text>
+<line x1="272" y1="92" x2="306" y2="92" stroke="#2ca02c" stroke-width="3" />
+<text x="316" y="97">UDP relay delay</text>
+<line x1="82" y1="116" x2="82" y2="468" stroke="#e6e8eb" />
+<text x="82" y="496" text-anchor="middle">0</text>
+<line x1="293" y1="116" x2="293" y2="468" stroke="#e6e8eb" />
+<text x="293" y="496" text-anchor="middle">10</text>
+<line x1="504" y1="116" x2="504" y2="468" stroke="#e6e8eb" />
+<text x="504" y="496" text-anchor="middle">20</text>
+<line x1="715" y1="116" x2="715" y2="468" stroke="#e6e8eb" />
+<text x="715" y="496" text-anchor="middle">30</text>
+<line x1="926" y1="116" x2="926" y2="468" stroke="#e6e8eb" />
+<text x="926" y="496" text-anchor="middle">40</text>
+<line x1="82" y1="468" x2="926" y2="468" stroke="#e6e8eb" />
+<text x="70" y="473" text-anchor="end">0</text>
+<line x1="82" y1="397.6" x2="926" y2="397.6" stroke="#e6e8eb" />
+<text x="70" y="402.6" text-anchor="end">6</text>
+<line x1="82" y1="327.2" x2="926" y2="327.2" stroke="#e6e8eb" />
+<text x="70" y="332.2" text-anchor="end">12</text>
+<line x1="82" y1="256.8" x2="926" y2="256.8" stroke="#e6e8eb" />
+<text x="70" y="261.8" text-anchor="end">18</text>
+<line x1="82" y1="186.4" x2="926" y2="186.4" stroke="#e6e8eb" />
+<text x="70" y="191.4" text-anchor="end">24</text>
+<line x1="82" y1="116" x2="926" y2="116" stroke="#e6e8eb" />
+<text x="70" y="121" text-anchor="end">30</text>
+<line class="axis" x1="82" y1="468" x2="926" y2="468" />
+<line class="axis" x1="82" y1="116" x2="82" y2="468" />
+<path d="M 82 187.27 L 293 424.59 L 504 445.59 L 715 451.93 L 926 456.85" fill="none" stroke="#1f77b4" stroke-width="3" />
+<path d="M 82 307.12 L 293 431.63 L 504 451.57 L 715 450.40 L 926 454.15" fill="none" stroke="#2ca02c" stroke-width="3" />
+<circle cx="82" cy="187.27" r="4.5" fill="#1f77b4"><title>docker 0ms RTT: 23.92 MiB/s median</title></circle>
+<circle cx="293" cy="424.59" r="4.5" fill="#1f77b4"><title>docker 10ms RTT: 3.7 MiB/s median</title></circle>
+<circle cx="504" cy="445.59" r="4.5" fill="#1f77b4"><title>docker 20ms RTT: 1.91 MiB/s median</title></circle>
+<circle cx="715" cy="451.93" r="4.5" fill="#1f77b4"><title>docker 30ms RTT: 1.37 MiB/s median</title></circle>
+<circle cx="926" cy="456.85" r="4.5" fill="#1f77b4"><title>docker 40ms RTT: 0.95 MiB/s median</title></circle>
+<circle cx="82" cy="307.12" r="4.5" fill="#2ca02c"><title>relay 0ms RTT: 13.71 MiB/s median</title></circle>
+<circle cx="293" cy="431.63" r="4.5" fill="#2ca02c"><title>relay 10ms RTT: 3.1 MiB/s median</title></circle>
+<circle cx="504" cy="451.57" r="4.5" fill="#2ca02c"><title>relay 20ms RTT: 1.4 MiB/s median</title></circle>
+<circle cx="715" cy="450.40" r="4.5" fill="#2ca02c"><title>relay 30ms RTT: 1.5 MiB/s median</title></circle>
+<circle cx="926" cy="454.15" r="4.5" fill="#2ca02c"><title>relay 40ms RTT: 1.18 MiB/s median</title></circle>
+<text x="504" y="522" text-anchor="middle" class="label">Configured RTT (ms)</text>
+<text x="22" y="292" text-anchor="middle" transform="rotate(-90 22 292)" class="label">Payload throughput (MiB/s)</text>
+</svg>

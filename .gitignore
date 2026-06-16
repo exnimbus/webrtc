@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.playwright/
+playwright-report/
+blob-report/
+coverage/
+
+# Runtime benchmark output is intentionally ignored by default.
+test-results/
+
+.DS_Store
+*.log
+*.cpuprofile
