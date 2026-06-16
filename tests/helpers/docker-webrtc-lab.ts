@@ -11,14 +11,11 @@ import {
 
 const CDP_PORT = 9222
 const CDP_PROXY_PORT = 9223
-const BAKED_FILE_PORT = 9230
 const SENDER_HOST_PORT_OFFSET = 100
 const DEFAULT_IMAGE = 'mcr.microsoft.com/playwright:v1.58.2-noble'
-const DEFAULT_BAKED_FILE_BYTES = 1024 * 1024 * 1024
 const execFileAsync = promisify(execFile)
 
 export type DockerWebRtcLabOptions = {
-  bakedFileBytes?: number
   bandwidth?: string
   image?: string
   installIproute2?: boolean
@@ -27,25 +24,16 @@ export type DockerWebRtcLabOptions = {
   rttMs?: number
   networkMode?: 'isolated' | 'host'
   shapeTraffic?: boolean
-  useBakedFile?: boolean
 }
 
 export type DockerPeer = {
-  bakedFile: DockerBakedFile | null
   browser: Browser
   container: StartedTestContainer
   cdpEndpoint: string
   label: string
 }
 
-export type DockerBakedFile = {
-  bytes: number
-  fileName: string
-  url: string
-}
-
 export type DockerWebRtcLab = {
-  bakedFile: DockerBakedFile | null
   bandwidth: string
   peers: {
     receiver: DockerPeer
@@ -127,8 +115,7 @@ async function assertDockerRuntimeReachable(): Promise<void> {
 function chromeCommand(
   secureOrigin: string,
   installIproute2: boolean,
-  bakedFileBytes: number,
-  ports: { bakedFilePort: number; cdpPort: number; cdpProxyPort: number },
+  ports: { cdpPort: number; cdpProxyPort: number },
 ): string {
   return `
 set -euo pipefail
@@ -155,116 +142,6 @@ fi
 if [ -z "$CHROME_BIN" ]; then
   echo "Could not find a Chromium/Chrome binary in the container" >&2
   exit 1
-fi
-
-if [ "${bakedFileBytes}" != "0" ]; then
-  export FP_BAKED_FILE_BYTES="${bakedFileBytes}"
-  export FP_BAKED_FILE_PATH="/tmp/filesplus-fixtures/random.bin"
-  export FP_BAKED_FILE_PORT="${ports.bakedFilePort}"
-  cat >/tmp/filesplus-fixture-server.cjs <<'NODE'
-const crypto = require('node:crypto')
-const fs = require('node:fs')
-const http = require('node:http')
-const path = require('node:path')
-const { URL } = require('node:url')
-
-const filePath = process.env.FP_BAKED_FILE_PATH
-const fileBytes = Number(process.env.FP_BAKED_FILE_BYTES || 0)
-const port = Number(process.env.FP_BAKED_FILE_PORT || 9230)
-const chunkBytes = 4 * 1024 * 1024
-
-function ensureRandomFile() {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true })
-  if (fs.existsSync(filePath) && fs.statSync(filePath).size === fileBytes) return
-
-  const partialPath = filePath + '.partial'
-  const fd = fs.openSync(partialPath, 'w')
-  const chunk = Buffer.allocUnsafe(chunkBytes)
-  let written = 0
-  try {
-    while (written < fileBytes) {
-      const size = Math.min(chunk.length, fileBytes - written)
-      crypto.randomFillSync(chunk.subarray(0, size))
-      fs.writeSync(fd, chunk, 0, size, written)
-      written += size
-    }
-  } finally {
-    fs.closeSync(fd)
-  }
-  fs.renameSync(partialPath, filePath)
-}
-
-function rangeFromHeader(rangeHeader, fileSize) {
-  if (!rangeHeader) return { start: 0, end: fileSize - 1, partial: false }
-  const match = /^bytes=(\\d+)-(\\d*)$/.exec(rangeHeader)
-  if (!match) return null
-  const start = Number(match[1])
-  const end = match[2] ? Number(match[2]) : fileSize - 1
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || start >= fileSize) {
-    return null
-  }
-  return { start, end: Math.min(end, fileSize - 1), partial: true }
-}
-
-function corsHeaders() {
-  return {
-    'Access-Control-Allow-Headers': 'Range',
-    'Access-Control-Allow-Methods': 'GET,HEAD,OPTIONS',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Expose-Headers': 'Accept-Ranges,Content-Length,Content-Range',
-    'Accept-Ranges': 'bytes',
-  }
-}
-
-if (process.argv[2] === 'generate') {
-  ensureRandomFile()
-  process.exit(0)
-}
-
-const fileSize = fs.statSync(filePath).size
-http.createServer((req, res) => {
-  const headers = corsHeaders()
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204, headers)
-    res.end()
-    return
-  }
-
-  const url = new URL(req.url || '/', 'http://127.0.0.1')
-  if (url.pathname !== '/random.bin') {
-    res.writeHead(404, headers)
-    res.end('not found')
-    return
-  }
-
-  const range = rangeFromHeader(req.headers.range, fileSize)
-  if (!range) {
-    res.writeHead(416, { ...headers, 'Content-Range': 'bytes */' + fileSize })
-    res.end()
-    return
-  }
-
-  const contentLength = range.end - range.start + 1
-  const responseHeaders = {
-    ...headers,
-    'Content-Type': 'application/octet-stream',
-    'Content-Length': contentLength,
-  }
-  if (range.partial) {
-    responseHeaders['Content-Range'] = 'bytes ' + range.start + '-' + range.end + '/' + fileSize
-  }
-  res.writeHead(range.partial ? 206 : 200, responseHeaders)
-  if (req.method === 'HEAD') {
-    res.end()
-    return
-  }
-  fs.createReadStream(filePath, { start: range.start, end: range.end }).pipe(res)
-}).listen(port, '127.0.0.1', () => {
-  console.log('Raw WebRTC fixture server listening on 127.0.0.1:' + port + ', fileBytes=' + fileSize)
-})
-NODE
-  node /tmp/filesplus-fixture-server.cjs generate
-  node /tmp/filesplus-fixture-server.cjs serve &
 fi
 
 socat TCP-LISTEN:${ports.cdpProxyPort},fork,reuseaddr,bind=0.0.0.0 TCP:127.0.0.1:${ports.cdpPort} &
@@ -303,12 +180,10 @@ async function startBrowserContainer(
       | 'shapeTraffic'
     >
   > &
-    Pick<DockerWebRtcLabOptions, 'bakedFileBytes' | 'packetLossPercent'>,
+    Pick<DockerWebRtcLabOptions, 'packetLossPercent'>,
 ): Promise<DockerPeer> {
-  const bakedFileBytes = Math.max(0, Math.floor(options.bakedFileBytes ?? 0))
   const portOffset = options.networkMode === 'host' && label === 'sender' ? SENDER_HOST_PORT_OFFSET : 0
   const ports = {
-    bakedFilePort: BAKED_FILE_PORT + portOffset,
     cdpPort: CDP_PORT + portOffset,
     cdpProxyPort: CDP_PROXY_PORT + portOffset,
   }
@@ -318,7 +193,7 @@ async function startBrowserContainer(
     .withCommand([
       'bash',
       '-lc',
-      chromeCommand('http://localhost', options.installIproute2, bakedFileBytes, ports),
+      chromeCommand('http://localhost', options.installIproute2, ports),
     ])
     .withStartupTimeout(240_000)
 
@@ -340,20 +215,11 @@ async function startBrowserContainer(
         ? `http://127.0.0.1:${ports.cdpProxyPort}`
         : `http://${container.getHost()}:${container.getMappedPort(ports.cdpProxyPort)}`
     await waitForCdpEndpoint(cdpEndpoint)
-    await waitForBakedFixture(container, label, bakedFileBytes, ports.bakedFilePort)
     if (options.shapeTraffic) {
       await shapeContainerTraffic(container, label, options)
     }
     const browser = await chromium.connectOverCDP(cdpEndpoint)
     return {
-      bakedFile:
-        bakedFileBytes > 0
-          ? {
-              bytes: bakedFileBytes,
-              fileName: 'random.bin',
-              url: `http://127.0.0.1:${ports.bakedFilePort}/random.bin`,
-            }
-          : null,
       browser,
       container,
       cdpEndpoint,
@@ -381,65 +247,6 @@ async function waitForCdpEndpoint(cdpEndpoint: string): Promise<void> {
   }
 
   throw new Error(`Chrome CDP endpoint was not ready at ${cdpEndpoint}: ${lastError}`)
-}
-
-async function waitForBakedFixture(
-  container: StartedTestContainer,
-  label: string,
-  expectedBytes: number,
-  bakedFilePort: number,
-): Promise<void> {
-  if (expectedBytes <= 0) return
-
-  const deadline = Date.now() + 30_000
-  let lastError = ''
-  while (Date.now() < deadline) {
-    const result = await container.exec([
-      'node',
-      '-e',
-      `
-const http = require('node:http')
-const expectedBytes = ${expectedBytes}
-const request = http.request({
-  method: 'GET',
-  hostname: '127.0.0.1',
-  port: ${bakedFilePort},
-  path: '/random.bin',
-  headers: { Range: 'bytes=0-0' },
-  timeout: 2000,
-}, (response) => {
-  const contentLength = Number(response.headers['content-length'] || 0)
-  const contentRange = response.headers['content-range']
-  response.resume()
-  response.on('end', () => {
-    if (
-      response.statusCode === 206 &&
-      contentLength === 1 &&
-      contentRange === 'bytes 0-0/' + expectedBytes
-    ) {
-      process.exit(0)
-    }
-    console.error('status=' + response.statusCode + ' length=' + contentLength + ' range=' + contentRange)
-    process.exit(1)
-  })
-})
-request.on('timeout', () => request.destroy(new Error('timed out')))
-request.on('error', (error) => {
-  console.error(error.message)
-  process.exit(1)
-})
-request.end()
-`,
-    ])
-    if (result.exitCode === 0) return
-
-    lastError = result.stderr || result.stdout || `exit ${result.exitCode}`
-    await new Promise((resolve) => setTimeout(resolve, 250))
-  }
-
-  throw new Error(
-    `Baked fixture in ${label} container was not ready before benchmark setup: ${lastError}`,
-  )
 }
 
 async function shapeContainerTraffic(
@@ -499,11 +306,6 @@ export async function startDockerWebRtcLab(
   }
   const packetLossPercent =
     options.packetLossPercent ?? envNumber('DOCKER_WEBRTC_PACKET_LOSS_PERCENT', 0)
-  const useBakedFile = options.useBakedFile ?? process.env.DOCKER_WEBRTC_BAKED_FILE === '1'
-  const bakedFileBytes = useBakedFile
-    ? (options.bakedFileBytes ??
-      envNumber('DOCKER_WEBRTC_BAKED_FILE_BYTES', DEFAULT_BAKED_FILE_BYTES))
-    : 0
   const containers: StartedTestContainer[] = []
   const browsers: Browser[] = []
   let network: StartedNetwork | null = null
@@ -516,16 +318,14 @@ export async function startDockerWebRtcLab(
     const [receiver, sender] = await Promise.all([
       startBrowserContainer(network, 'receiver', {
         ...required,
-        bakedFileBytes: 0,
         packetLossPercent,
       }),
-      startBrowserContainer(network, 'sender', { ...required, bakedFileBytes, packetLossPercent }),
+      startBrowserContainer(network, 'sender', { ...required, packetLossPercent }),
     ])
     containers.push(receiver.container, sender.container)
     browsers.push(receiver.browser, sender.browser)
 
     return {
-      bakedFile: sender.bakedFile,
       bandwidth: required.shapeTraffic ? required.bandwidth : 'unshaped',
       peers: { receiver, sender },
       rttMs: required.rttMs,
