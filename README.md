@@ -15,6 +15,7 @@ pnpm install
 pnpm exec playwright install chromium
 pnpm test:rtt
 pnpm e2e:docker-rtc-hill
+pnpm e2e:docker-rtc-hill:bulk-internet
 ```
 
 ## Core Commands
@@ -23,6 +24,7 @@ pnpm e2e:docker-rtc-hill
 | --- | --- |
 | `pnpm test:rtt` | Runs the simple speed-vs-RTT chart for Docker `tc netem` delay and local UDP relay delay. This is the symptom test. |
 | `pnpm e2e:docker-rtc-hill` | Searches data-channel parameters at 40ms RTT to show whether throughput improves when more data can be kept in flight. This is the BDP diagnostic test. |
+| `pnpm e2e:docker-rtc-hill:bulk-internet` | Runs a narrower, higher-flight `tc` sweep aimed at internet bulk file transfer tuning (80ms RTT, reliable unordered channels, repeated runs). |
 
 Runtime output is written under `test-results/`, which is ignored by git.
 
@@ -128,6 +130,12 @@ Example Docker-shaped BDP search:
 
 ```bash
 DOCKER_RTC_HILL_DELAY_MODE=tc pnpm e2e:docker-rtc-hill
+```
+
+Bulk internet transfer preset:
+
+```bash
+pnpm e2e:docker-rtc-hill:bulk-internet
 ```
 
 ## Requirements
