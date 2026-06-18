@@ -4,7 +4,6 @@ import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { expect, test, type CDPSession, type Page } from '@playwright/test'
 import { startDockerWebRtcLab, type DockerWebRtcLab } from './helpers/docker-webrtc-lab'
-import { startHostWebRtcLab, type HostWebRtcLab } from './helpers/host-webrtc-lab'
 
 type CpuProfile = {
   nodes: Array<{
@@ -162,7 +161,7 @@ type RtcStatsTraceSample = {
 }
 
 const enabled = process.env.DOCKER_RTC_BASELINE_BENCH === '1'
-const labMode = process.env.WEBRTC_LAB_MODE ?? 'docker'
+const labMode = 'docker' as 'docker' | 'host'
 const defaultBytes = 100 * 1024 * 1024
 const transferBytes = Number(
   process.env.DOCKER_RTC_BASELINE_BYTES ?? process.env.DOCKER_WEBRTC_BYTES ?? defaultBytes,
@@ -203,7 +202,10 @@ const statsTraceIntervalMs = Number(process.env.DOCKER_RTC_BASELINE_STATS_TRACE_
 const collectStatsTrace =
   collectStats && process.env.DOCKER_RTC_BASELINE_STATS_TRACE !== '0' && statsTraceIntervalMs > 0
 const dataChannelPriority = process.env.DOCKER_RTC_BASELINE_PRIORITY ?? 'default'
-const delayMode = process.env.DOCKER_RTC_BASELINE_DELAY_MODE ?? 'tc'
+const delayMode: string = process.env.DOCKER_RTC_BASELINE_DELAY_MODE ?? 'tc'
+if (delayMode !== 'tc') {
+  throw new Error(`Unsupported DOCKER_RTC_BASELINE_DELAY_MODE: ${delayMode}. Use "tc".`)
+}
 const configuredRttMs = Number(process.env.DOCKER_WEBRTC_RTT_MS ?? 40)
 const sdpBandwidth = process.env.DOCKER_RTC_BASELINE_SDP_BANDWIDTH ?? 'none'
 const sdpBandwidthAsKbps = Number(
@@ -1292,13 +1294,6 @@ async function saveProfiles(profiles: { receiver: CpuProfile; sender: CpuProfile
 }
 
 async function startWebRtcLab(): Promise<WebRtcLab> {
-  if (labMode === 'host') {
-    const hostLab = await startHostWebRtcLab()
-    return {
-      ...hostLab,
-      newPage: (peer: unknown) => hostLab.newPage(peer as HostWebRtcLab['peers']['sender']),
-    }
-  }
   const dockerLab = await startDockerWebRtcLab()
   return {
     ...dockerLab,
@@ -1714,7 +1709,7 @@ test.describe('Docker RTCDataChannel baseline benchmark', () => {
         ])
         const packetDelayStatus = await packetDelay
           .readStatus?.()
-          .catch((error) => `Could not read relay packet-delay status: ${String(error)}`)
+          .catch((error) => `Could not read packet-delay status: ${String(error)}`)
         const packetDelaySelectedFlows =
           packetDelay.flows === undefined
             ? undefined
