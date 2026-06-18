@@ -27,19 +27,35 @@ const beamWidth = envNumber('DOCKER_RTC_HILL_BEAM_WIDTH', 4)
 const transferBytes = envNumber('DOCKER_RTC_HILL_BYTES', 64 * mib)
 const rttMs = envNumber('DOCKER_RTC_HILL_RTT_MS', 40)
 const targetMiBps = envNumber('DOCKER_RTC_HILL_TARGET_MIBPS', 64)
-const requestedNetworkMode = process.env.DOCKER_RTC_HILL_NETWORK_MODE ?? 'host'
-const delayMode =
-  process.env.DOCKER_RTC_HILL_DELAY_MODE ?? (requestedNetworkMode === 'isolated' ? 'tc' : 'packet')
-if (!['packet', 'tc'].includes(delayMode)) {
-  throw new Error(`Unsupported DOCKER_RTC_HILL_DELAY_MODE: ${delayMode}. Use "packet" or "tc".`)
+const peerImplementation = process.env.DOCKER_RTC_HILL_PEER_IMPLEMENTATION ?? 'chrome-chrome'
+const isIrohPeer = peerImplementation === 'iroh-iroh'
+const delayMode = process.env.DOCKER_RTC_HILL_DELAY_MODE ?? 'tc'
+if (delayMode !== 'tc') {
+  throw new Error(`Unsupported DOCKER_RTC_HILL_DELAY_MODE: ${delayMode}. Use "tc".`)
 }
-const networkMode = delayMode === 'tc' ? 'isolated' : 'host'
-const labMode = delayMode === 'tc' ? 'docker' : 'host'
+const networkMode = 'isolated'
+const labMode = 'docker'
+const spec =
+  peerImplementation === 'pion-pion'
+    ? 'tests/pion-rtcdatachannel-baseline.spec.ts'
+    : peerImplementation === 'dcsctp-dcsctp'
+      ? 'tests/dcsctp-rtcdatachannel-baseline.spec.ts'
+    : peerImplementation === 'iroh-iroh'
+      ? 'tests/iroh-rtcdatachannel-baseline.spec.ts'
+    : peerImplementation === 'chrome-pion' || peerImplementation === 'pion-chrome'
+      ? 'tests/mixed-rtcdatachannel-baseline.spec.ts'
+    : 'tests/docker-rtcdatachannel-baseline.spec.ts'
 const timeoutMs = envNumber('DOCKER_RTC_HILL_TIMEOUT_MS', 20 * 60_000)
 
+const requestedChannels = envList('DOCKER_RTC_HILL_CHANNELS', [1, 2, 3, 4, 5, 6, 8, 10])
+const requestedPeerConnections = envList('DOCKER_RTC_HILL_PEER_CONNECTIONS', [1, 2, 4])
+const webrtcParallelism = [...new Set([...requestedPeerConnections, ...requestedChannels])].sort(
+  (a, b) => a - b,
+)
+
 const axes = {
-  channels: envList('DOCKER_RTC_HILL_CHANNELS', [1, 2, 3, 4, 5, 6, 8, 10]),
-  peerConnections: envList('DOCKER_RTC_HILL_PEER_CONNECTIONS', [1, 2, 4]),
+  channels: isIrohPeer ? requestedChannels : webrtcParallelism,
+  peerConnections: isIrohPeer ? [1] : webrtcParallelism,
   chunks: envList('DOCKER_RTC_HILL_CHUNKS', [
     16 * kib,
     32 * kib,
@@ -60,15 +76,21 @@ const axes = {
     4 * mib,
   ]),
   lowRatio: envList('DOCKER_RTC_HILL_LOW_RATIOS', [0.25, 0.5, 0.75]),
-  ordered: envList('DOCKER_RTC_HILL_ORDERED', [0, 1]),
-  payloads: envStrings('DOCKER_RTC_HILL_PAYLOADS', ['arraybuffer', 'uint8array']),
-  priorities: envStrings('DOCKER_RTC_HILL_PRIORITIES', ['default', 'high']),
-  reliabilities: envStrings('DOCKER_RTC_HILL_RELIABILITIES', ['reliable']),
-  sdpBandwidths: envStrings('DOCKER_RTC_HILL_SDP_BANDWIDTHS', ['none', 'as', 'tias']),
-  mockAudio: envList('DOCKER_RTC_HILL_MOCK_AUDIO', [0, 1]),
-  mockAudioContentHints: envStrings('DOCKER_RTC_HILL_MOCK_AUDIO_CONTENT_HINTS', ['', 'speech']),
-  sdpStripMedia: envList('DOCKER_RTC_HILL_SDP_STRIP_MEDIA', [0, 1]),
-  warmupPackets: envList('DOCKER_RTC_HILL_WARMUP_PACKETS', [0, 20]),
+  ordered: isIrohPeer ? [1] : envList('DOCKER_RTC_HILL_ORDERED', [0, 1]),
+  payloads: isIrohPeer
+    ? ['arraybuffer']
+    : envStrings('DOCKER_RTC_HILL_PAYLOADS', ['arraybuffer', 'uint8array']),
+  priorities: isIrohPeer ? ['default'] : envStrings('DOCKER_RTC_HILL_PRIORITIES', ['default', 'high']),
+  reliabilities: isIrohPeer ? ['reliable'] : envStrings('DOCKER_RTC_HILL_RELIABILITIES', ['reliable']),
+  sdpBandwidths: isIrohPeer
+    ? ['none']
+    : envStrings('DOCKER_RTC_HILL_SDP_BANDWIDTHS', ['none', 'as', 'tias']),
+  mockAudio: isIrohPeer ? [0] : envList('DOCKER_RTC_HILL_MOCK_AUDIO', [0, 1]),
+  mockAudioContentHints: isIrohPeer
+    ? ['']
+    : envStrings('DOCKER_RTC_HILL_MOCK_AUDIO_CONTENT_HINTS', ['', 'speech']),
+  sdpStripMedia: isIrohPeer ? [0] : envList('DOCKER_RTC_HILL_SDP_STRIP_MEDIA', [0, 1]),
+  warmupPackets: isIrohPeer ? [0] : envList('DOCKER_RTC_HILL_WARMUP_PACKETS', [0, 20]),
 }
 
 const targetBdpBytes = Math.round(targetMiBps * mib * (rttMs / 1000))
@@ -117,8 +139,8 @@ function nearestIndex(values, target) {
 
 function candidateFromIndexes(indexes) {
   const highWaterBytes = axes.highWater[indexes.highWater]
-  const channelCount = axes.channels[indexes.channels]
-  const peerConnectionCount = Math.min(channelCount, axes.peerConnections[indexes.peerConnections])
+  const peerConnectionCount = axes.peerConnections[indexes.peerConnections]
+  const channelCount = isIrohPeer ? axes.channels[indexes.channels] : peerConnectionCount
   const mockAudio = Boolean(axes.mockAudio[indexes.mockAudio])
   const reliability = axes.reliabilities[indexes.reliability]
   return {
@@ -144,6 +166,15 @@ function candidateFromIndexes(indexes) {
 }
 
 function keyOf(candidate) {
+  if (isIrohPeer) {
+    return [
+      candidate.channelCount,
+      candidate.chunkBytes,
+      candidate.highWaterBytes,
+      candidate.lowWaterBytes,
+      candidate.warmupPackets,
+    ].join('|')
+  }
   return [
     candidate.peerConnectionCount,
     candidate.channelCount,
@@ -163,6 +194,14 @@ function keyOf(candidate) {
 }
 
 function candidateName(candidate) {
+  if (isIrohPeer) {
+    return [
+      `quic${candidate.channelCount}`,
+      `chunk${candidate.chunkBytes}`,
+      `buf${candidate.highWaterBytes}-${candidate.lowWaterBytes}`,
+      `warm${candidate.warmupPackets}`,
+    ].join('_')
+  }
   return [
     `pc${candidate.peerConnectionCount}`,
     `ch${candidate.channelCount}`,
@@ -182,7 +221,7 @@ function candidateName(candidate) {
 function isValidCandidate(candidate) {
   return (
     candidate.chunkBytes <= candidate.highWaterBytes &&
-    candidate.peerConnectionCount <= candidate.channelCount &&
+    (isIrohPeer || candidate.peerConnectionCount === candidate.channelCount) &&
     ['reliable', 'unreliable'].includes(candidate.reliability) &&
     ['default', 'high', 'medium', 'low'].includes(candidate.dataChannelPriority) &&
     ['none', 'as', 'tias'].includes(candidate.sdpBandwidth)
@@ -273,7 +312,7 @@ function seedIndexes() {
 function neighborIndexes(indexes) {
   const dimensions = [
     ['channels', axes.channels.length],
-    ['peerConnections', axes.peerConnections.length],
+    ...(isIrohPeer ? [] : [['peerConnections', axes.peerConnections.length]]),
     ['chunk', axes.chunks.length],
     ['highWater', axes.highWater.length],
     ['lowRatio', axes.lowRatio.length],
@@ -379,12 +418,85 @@ async function runCandidate(candidate, runIndex) {
     DOCKER_RTC_BASELINE_STATS: '1',
     DOCKER_RTC_BASELINE_JSONL: tmpResultsPath,
     DOCKER_RTC_BASELINE_EXPERIMENT: experiment,
+    PION_RTC_BASELINE_BENCH: peerImplementation === 'pion-pion' ? '1' : '0',
+    PION_RTC_BASELINE_BYTES: String(transferBytes),
+    PION_RTC_BASELINE_DELAY_MODE: delayMode,
+    PION_RTC_BASELINE_CHANNELS: String(candidate.channelCount),
+    PION_RTC_BASELINE_PEER_CONNECTIONS: String(candidate.peerConnectionCount),
+    PION_RTC_BASELINE_CHUNK_BYTES: String(candidate.chunkBytes),
+    PION_RTC_BASELINE_SEND_BUFFER_HIGH_WATER_BYTES: String(candidate.highWaterBytes),
+    PION_RTC_BASELINE_SEND_BUFFER_LOW_WATER_BYTES: String(candidate.lowWaterBytes),
+    PION_RTC_BASELINE_ORDERED: candidate.ordered ? '1' : '0',
+    PION_RTC_BASELINE_PAYLOAD: candidate.payloadType,
+    PION_RTC_BASELINE_PRIORITY: candidate.dataChannelPriority,
+    PION_RTC_BASELINE_WARMUP_PACKETS: String(candidate.warmupPackets),
+    PION_RTC_BASELINE_WARMUP_BYTES: '1200',
+    PION_RTC_BASELINE_JSONL: tmpResultsPath,
+    PION_RTC_BASELINE_EXPERIMENT: experiment,
+    PION_WEBRTC_NETWORK_MODE: networkMode,
+    PION_WEBRTC_RTT_MS: String(rttMs),
+    PION_WEBRTC_SHAPE: delayMode === 'tc' ? '1' : '0',
+    MIXED_RTC_BASELINE_BENCH:
+      peerImplementation === 'chrome-pion' || peerImplementation === 'pion-chrome' ? '1' : '0',
+    MIXED_RTC_BASELINE_BYTES: String(transferBytes),
+    MIXED_RTC_BASELINE_DELAY_MODE: delayMode,
+    MIXED_RTC_BASELINE_CHANNELS: String(candidate.channelCount),
+    MIXED_RTC_BASELINE_PEER_CONNECTIONS: String(candidate.peerConnectionCount),
+    MIXED_RTC_BASELINE_CHUNK_BYTES: String(candidate.chunkBytes),
+    MIXED_RTC_BASELINE_SEND_BUFFER_HIGH_WATER_BYTES: String(candidate.highWaterBytes),
+    MIXED_RTC_BASELINE_SEND_BUFFER_LOW_WATER_BYTES: String(candidate.lowWaterBytes),
+    MIXED_RTC_BASELINE_ORDERED: candidate.ordered ? '1' : '0',
+    MIXED_RTC_BASELINE_PAYLOAD: candidate.payloadType,
+    MIXED_RTC_BASELINE_PRIORITY: candidate.dataChannelPriority,
+    MIXED_RTC_BASELINE_WARMUP_PACKETS: String(candidate.warmupPackets),
+    MIXED_RTC_BASELINE_WARMUP_BYTES: '1200',
+    MIXED_RTC_BASELINE_JSONL: tmpResultsPath,
+    MIXED_RTC_BASELINE_EXPERIMENT: experiment,
+    MIXED_RTC_PEER_IMPLEMENTATION: peerImplementation,
+    MIXED_WEBRTC_NETWORK_MODE: networkMode,
+    MIXED_WEBRTC_RTT_MS: String(rttMs),
+    MIXED_WEBRTC_SHAPE: delayMode === 'tc' ? '1' : '0',
+    DCSCTP_RTC_BASELINE_BENCH: peerImplementation === 'dcsctp-dcsctp' ? '1' : '0',
+    DCSCTP_RTC_BASELINE_BYTES: String(transferBytes),
+    DCSCTP_RTC_BASELINE_DELAY_MODE: delayMode,
+    DCSCTP_RTC_BASELINE_CHANNELS: String(candidate.channelCount),
+    DCSCTP_RTC_BASELINE_CHUNK_BYTES: String(candidate.chunkBytes),
+    DCSCTP_RTC_BASELINE_SEND_BUFFER_HIGH_WATER_BYTES: String(candidate.highWaterBytes),
+    DCSCTP_RTC_BASELINE_SEND_BUFFER_LOW_WATER_BYTES: String(candidate.lowWaterBytes),
+    DCSCTP_RTC_BASELINE_ORDERED: candidate.ordered ? '1' : '0',
+    DCSCTP_RTC_BASELINE_WARMUP_PACKETS: String(candidate.warmupPackets),
+    DCSCTP_RTC_BASELINE_WARMUP_BYTES: '1200',
+    DCSCTP_RTC_BASELINE_JSONL: tmpResultsPath,
+    DCSCTP_RTC_BASELINE_EXPERIMENT: experiment,
+    DCSCTP_RTC_PEER_IMPLEMENTATION: peerImplementation,
+    DCSCTP_WEBRTC_NETWORK_MODE: networkMode,
+    DCSCTP_WEBRTC_RTT_MS: String(rttMs),
+    DCSCTP_WEBRTC_SHAPE: delayMode === 'tc' ? '1' : '0',
+    IROH_RTC_BASELINE_BENCH: peerImplementation === 'iroh-iroh' ? '1' : '0',
+    IROH_RTC_BASELINE_BYTES: String(transferBytes),
+    IROH_RTC_BASELINE_DELAY_MODE: delayMode,
+    IROH_RTC_BASELINE_STREAMS: String(candidate.channelCount),
+    IROH_RTC_BASELINE_CHUNK_BYTES: String(candidate.chunkBytes),
+    IROH_RTC_BASELINE_SEND_BUFFER_HIGH_WATER_BYTES: String(candidate.highWaterBytes),
+    IROH_RTC_BASELINE_SEND_BUFFER_LOW_WATER_BYTES: String(candidate.lowWaterBytes),
+    IROH_RTC_BASELINE_WARMUP_PACKETS: String(candidate.warmupPackets),
+    IROH_RTC_BASELINE_WARMUP_BYTES: '1200',
+    IROH_RTC_BASELINE_JSONL: tmpResultsPath,
+    IROH_RTC_BASELINE_EXPERIMENT: experiment,
+    IROH_RTC_PEER_IMPLEMENTATION: peerImplementation,
+    IROH_WEBRTC_NETWORK_MODE: networkMode,
+    IROH_WEBRTC_RTT_MS: String(rttMs),
+    IROH_WEBRTC_SHAPE: delayMode === 'tc' ? '1' : '0',
     WEBRTC_LAB_MODE: labMode,
   }
   if (candidate.maxRetransmits === undefined) {
     delete env.DOCKER_RTC_BASELINE_MAX_RETRANSMITS
+    delete env.PION_RTC_BASELINE_MAX_RETRANSMITS
+    delete env.MIXED_RTC_BASELINE_MAX_RETRANSMITS
   } else {
     env.DOCKER_RTC_BASELINE_MAX_RETRANSMITS = String(candidate.maxRetransmits)
+    env.PION_RTC_BASELINE_MAX_RETRANSMITS = String(candidate.maxRetransmits)
+    env.MIXED_RTC_BASELINE_MAX_RETRANSMITS = String(candidate.maxRetransmits)
   }
 
   const startedAt = Date.now()
@@ -397,7 +509,7 @@ async function runCandidate(candidate, runIndex) {
         'test',
         '--config',
         'playwright.raw.config.ts',
-        'tests/docker-rtcdatachannel-baseline.spec.ts',
+        spec,
         '--reporter=line',
       ],
       {
@@ -469,8 +581,8 @@ async function main() {
   await writeFile(tmpResultsPath, '')
   await writeFile(durableResultsPath, '')
   console.log(
-    `WebRTC BDP parameter search: delay=${delayMode} lab=${labMode} rtt=${rttMs}ms ` +
-      `target=${targetMiBps} MiB/s targetBdp=${targetBdpBytes}B`,
+    `${isIrohPeer ? 'Iroh QUIC' : 'WebRTC'} BDP parameter search: delay=${delayMode} lab=${labMode} rtt=${rttMs}ms ` +
+      `peers=${peerImplementation} target=${targetMiBps} MiB/s targetBdp=${targetBdpBytes}B`,
   )
 
   const queue = []
@@ -525,14 +637,15 @@ async function main() {
   const summary = {
     axes,
     best: rankings[0] ?? null,
-    description:
-      'WebRTC BDP parameter search over data-channel parallelism, chunk size, and bufferedAmount thresholds.',
+    description: isIrohPeer
+      ? 'Iroh QUIC parameter search over stream count, chunk size, and app-level send watermarks.'
+      : 'WebRTC BDP parameter search over data-channel parallelism, chunk size, and bufferedAmount thresholds.',
     failed: results.filter((row) => row.failed),
     labMode,
     maxRuns,
     networkMode,
     delayMode,
-    requestedNetworkMode,
+    peerImplementation,
     repeats,
     resultsPath,
     rttMs,
@@ -552,30 +665,41 @@ async function main() {
   await writeFile(resultsPath, results.map((result) => JSON.stringify(result)).join('\n') + '\n')
   await writeFile(summaryPath, `${JSON.stringify(summary, null, 2)}\n`)
 
-  console.table(
-    summary.top.map((row) => ({
+  const displayRows = summary.top.map((row) => {
+    const common = {
       avgMiBps: Number(row.avgMiBps.toFixed(2)),
       avgScore: Number(row.avgScore.toFixed(2)),
       bdpRatio: Number(row.params.bdpRatio?.toFixed(2) ?? 0),
       bestMiBps: Number(row.bestMiBps.toFixed(2)),
       aggregateHighWaterMiB: Number((row.params.aggregateHighWaterBytes / mib).toFixed(2)),
-      channels: row.params.channelCount,
       chunkBytes: row.params.chunkBytes,
-      dataChannelPriority: row.params.dataChannelPriority,
       delayMode,
+      peerImplementation,
       highWaterBytes: row.params.highWaterBytes,
       lowWaterBytes: row.params.lowWaterBytes,
+      runs: row.runs,
+    }
+    if (isIrohPeer) {
+      return {
+        ...common,
+        quicStreams: row.params.channelCount,
+      }
+    }
+    return {
+      ...common,
+      channels: row.params.channelCount,
+      dataChannelPriority: row.params.dataChannelPriority,
       mockAudio: row.params.mockAudio,
       ordered: row.params.ordered,
       payloadType: row.params.payloadType,
       peerConnections: row.params.peerConnectionCount,
       reliability: row.params.reliability,
-      runs: row.runs,
       sdpBandwidth: row.params.sdpBandwidth,
       sdpStripMedia: row.params.sdpStripMedia,
       warmupPackets: row.params.warmupPackets,
-    })),
-  )
+    }
+  })
+  console.table(displayRows)
   console.log(`results: ${resultsPath}`)
   console.log(`summary: ${summaryPath}`)
 }
