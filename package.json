@@ -5,8 +5,10 @@
   "type": "module",
   "description": "Standalone raw WebRTC performance benchmark suite.",
   "scripts": {
-    "test:rtt": "node scripts/docker-vs-relay-rtt-chart.mjs",
-    "e2e:docker-rtc-hill": "node scripts/docker-rtc-hill-climb.mjs"
+    "test:rtt": "node scripts/docker-rtt-chart.mjs",
+    "e2e:docker-rtc-hill": "node scripts/docker-rtc-hill-climb.mjs",
+    "chart:pc-scale": "node scripts/peerconnection-scaling-chart.mjs",
+    "sweep:pion-buffers": "node scripts/pion-buffer-sweep.mjs"
   },
   "dependencies": {},
   "devDependencies": {
