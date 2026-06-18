@@ -4,6 +4,8 @@ dist/
 playwright-report/
 blob-report/
 coverage/
+.bin/
+target/
 
 # Runtime benchmark output is intentionally ignored by default.
 test-results/
