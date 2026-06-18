@@ -92,14 +92,14 @@ async function activeDockerContextHost(): Promise<string | null> {
   }
 }
 
-async function configureDockerRuntimeEnvironment(): Promise<void> {
+export async function configureDockerRuntimeEnvironment(): Promise<void> {
   if (!process.env.DOCKER_HOST) {
     const dockerHost = await activeDockerContextHost()
     if (dockerHost) process.env.DOCKER_HOST = dockerHost
   }
 }
 
-async function assertDockerRuntimeReachable(): Promise<void> {
+export async function assertDockerRuntimeReachable(): Promise<void> {
   try {
     await execFileAsync('docker', ['info'], { timeout: 10_000 })
   } catch (err) {
@@ -165,7 +165,7 @@ exec "$CHROME_BIN" \\
 `
 }
 
-async function startBrowserContainer(
+export async function startBrowserContainer(
   network: StartedNetwork | null,
   label: string,
   options: Required<
@@ -292,6 +292,9 @@ export async function startDockerWebRtcLab(
     process.env.DOCKER_WEBRTC_NETWORK_MODE === 'host'
       ? 'host'
       : 'isolated')
+  if (String(networkMode) === 'host') {
+    throw new Error('Host network mode has been removed. Use isolated Docker tc mode.')
+  }
   const required = {
     bandwidth: options.bandwidth ?? process.env.DOCKER_WEBRTC_BANDWIDTH ?? 'none',
     image: options.image ?? process.env.DOCKER_WEBRTC_IMAGE ?? DEFAULT_IMAGE,
