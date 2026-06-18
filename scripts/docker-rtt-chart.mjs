@@ -25,24 +25,80 @@ const timeoutMs = envNumber('WEBRTC_RTT_CHART_TIMEOUT_MS', 20 * 60_000)
 const bandwidth = process.env.WEBRTC_RTT_CHART_BANDWIDTH ?? 'none'
 const openChart = envBoolean('WEBRTC_RTT_CHART_OPEN', !envBoolean('CI', false))
 const progressJsonlPath = path.join(tmpdir(), `webrtc-rtt-chart-progress-${process.pid}.jsonl`)
-const chartModes = envStrings('WEBRTC_RTT_CHART_MODES', ['docker', 'relay'])
+const chartModes = envStrings('WEBRTC_RTT_CHART_MODES', [
+  'docker',
+  'pion-docker',
+  'chrome-pion-docker',
+  'pion-chrome-docker',
+  'dcsctp-docker',
+  'iroh-docker',
+])
 const modeConfig = {
   docker: {
     baselineDelayMode: 'tc',
     chartMode: 'docker',
+    peerImplementation: 'chrome-chrome',
     labMode: 'docker',
     shape: '1',
+    spec: 'tests/docker-rtcdatachannel-baseline.spec.ts',
   },
-  relay: {
-    baselineDelayMode: 'packet',
-    chartMode: 'relay',
-    labMode: 'host',
-    shape: '0',
+  'pion-docker': {
+    baselineDelayMode: 'tc',
+    chartMode: 'pion-docker',
+    peerImplementation: 'pion-pion',
+    labMode: 'docker',
+    networkMode: 'isolated',
+    shape: '1',
+    spec: 'tests/pion-rtcdatachannel-baseline.spec.ts',
+  },
+  'chrome-pion-docker': {
+    baselineDelayMode: 'tc',
+    chartMode: 'chrome-pion-docker',
+    peerImplementation: 'chrome-pion',
+    labMode: 'docker',
+    networkMode: 'isolated',
+    shape: '1',
+    spec: 'tests/mixed-rtcdatachannel-baseline.spec.ts',
+  },
+  'pion-chrome-docker': {
+    baselineDelayMode: 'tc',
+    chartMode: 'pion-chrome-docker',
+    peerImplementation: 'pion-chrome',
+    labMode: 'docker',
+    networkMode: 'isolated',
+    shape: '1',
+    spec: 'tests/mixed-rtcdatachannel-baseline.spec.ts',
+  },
+  'dcsctp-docker': {
+    baselineDelayMode: 'tc',
+    chartMode: 'dcsctp-docker',
+    peerImplementation: 'dcsctp-dcsctp',
+    labMode: 'docker',
+    networkMode: 'isolated',
+    shape: '1',
+    spec: 'tests/dcsctp-rtcdatachannel-baseline.spec.ts',
+  },
+  'iroh-docker': {
+    baselineDelayMode: 'tc',
+    chartMode: 'iroh-docker',
+    peerImplementation: 'iroh-iroh',
+    labMode: 'docker',
+    networkMode: 'isolated',
+    shape: '1',
+    spec: 'tests/iroh-rtcdatachannel-baseline.spec.ts',
   },
 }
 const seriesConfig = {
   docker: { color: '#1f77b4', label: 'Docker tc delay' },
-  relay: { color: '#2ca02c', label: 'UDP relay delay' },
+  'pion-docker': { color: '#d62728', label: 'Pion Docker tc delay' },
+  'chrome-pion-docker': { color: '#ff7f0e', label: 'Chrome -> Pion Docker tc' },
+  'pion-chrome-docker': { color: '#17becf', label: 'Pion -> Chrome Docker tc' },
+  'dcsctp-docker': { color: '#7f7f7f', label: 'dcSCTP Docker tc delay' },
+  'iroh-docker': { color: '#003f5c', label: 'Iroh QUIC Docker tc delay' },
+}
+
+for (const mode of chartModes) {
+  if (!modeConfig[mode]) throw new Error(`Unsupported WEBRTC_RTT_CHART_MODES entry: ${mode}`)
 }
 
 function envNumber(name, fallback) {
@@ -114,6 +170,53 @@ async function runBaseline({ mode, repeat, rttMs }) {
     DOCKER_WEBRTC_NETWORK_MODE: 'isolated',
     DOCKER_WEBRTC_RTT_MS: String(rttMs),
     DOCKER_WEBRTC_SHAPE: config.shape,
+    PION_RTC_BASELINE_BENCH: config.peerImplementation === 'pion-pion' ? '1' : '0',
+    PION_RTC_BASELINE_BYTES: String(transferBytes),
+    PION_RTC_BASELINE_DELAY_MODE: config.baselineDelayMode,
+    PION_RTC_BASELINE_EXPERIMENT: experiment,
+    PION_RTC_BASELINE_JSONL: baselineJsonlPath,
+    PION_RTC_BASELINE_PROFILE: '0',
+    PION_RTC_BASELINE_BUFFER_POLL_MS: process.env.WEBRTC_RTT_CHART_BUFFER_POLL_MS ?? '5',
+    PION_WEBRTC_BANDWIDTH: bandwidth,
+    PION_WEBRTC_NETWORK_MODE: config.networkMode ?? 'isolated',
+    PION_WEBRTC_RTT_MS: String(rttMs),
+    PION_WEBRTC_SHAPE: config.shape,
+    MIXED_RTC_BASELINE_BENCH:
+      config.peerImplementation === 'chrome-pion' || config.peerImplementation === 'pion-chrome'
+        ? '1'
+        : '0',
+    MIXED_RTC_BASELINE_BYTES: String(transferBytes),
+    MIXED_RTC_BASELINE_DELAY_MODE: config.baselineDelayMode,
+    MIXED_RTC_BASELINE_EXPERIMENT: experiment,
+    MIXED_RTC_BASELINE_JSONL: baselineJsonlPath,
+    MIXED_RTC_BASELINE_BUFFER_POLL_MS: process.env.WEBRTC_RTT_CHART_BUFFER_POLL_MS ?? '5',
+    MIXED_RTC_PEER_IMPLEMENTATION: config.peerImplementation,
+    MIXED_WEBRTC_BANDWIDTH: bandwidth,
+    MIXED_WEBRTC_NETWORK_MODE: config.networkMode ?? 'isolated',
+    MIXED_WEBRTC_RTT_MS: String(rttMs),
+    MIXED_WEBRTC_SHAPE: config.shape,
+    DCSCTP_RTC_BASELINE_BENCH: config.peerImplementation === 'dcsctp-dcsctp' ? '1' : '0',
+    DCSCTP_RTC_BASELINE_BYTES: String(transferBytes),
+    DCSCTP_RTC_BASELINE_DELAY_MODE: config.baselineDelayMode,
+    DCSCTP_RTC_BASELINE_EXPERIMENT: experiment,
+    DCSCTP_RTC_BASELINE_JSONL: baselineJsonlPath,
+    DCSCTP_RTC_BASELINE_BUFFER_POLL_MS: process.env.WEBRTC_RTT_CHART_BUFFER_POLL_MS ?? '5',
+    DCSCTP_RTC_PEER_IMPLEMENTATION: config.peerImplementation,
+    DCSCTP_WEBRTC_BANDWIDTH: bandwidth,
+    DCSCTP_WEBRTC_NETWORK_MODE: config.networkMode ?? 'isolated',
+    DCSCTP_WEBRTC_RTT_MS: String(rttMs),
+    DCSCTP_WEBRTC_SHAPE: config.shape,
+    IROH_RTC_BASELINE_BENCH: config.peerImplementation === 'iroh-iroh' ? '1' : '0',
+    IROH_RTC_BASELINE_BYTES: String(transferBytes),
+    IROH_RTC_BASELINE_DELAY_MODE: config.baselineDelayMode,
+    IROH_RTC_BASELINE_EXPERIMENT: experiment,
+    IROH_RTC_BASELINE_JSONL: baselineJsonlPath,
+    IROH_RTC_BASELINE_BUFFER_POLL_MS: process.env.WEBRTC_RTT_CHART_BUFFER_POLL_MS ?? '1',
+    IROH_RTC_PEER_IMPLEMENTATION: config.peerImplementation,
+    IROH_WEBRTC_BANDWIDTH: bandwidth,
+    IROH_WEBRTC_NETWORK_MODE: config.networkMode ?? 'isolated',
+    IROH_WEBRTC_RTT_MS: String(rttMs),
+    IROH_WEBRTC_SHAPE: config.shape,
     WEBRTC_LAB_MODE: config.labMode,
   }
 
@@ -127,7 +230,7 @@ async function runBaseline({ mode, repeat, rttMs }) {
         'test',
         '--config',
         'playwright.raw.config.ts',
-        'tests/docker-rtcdatachannel-baseline.spec.ts',
+        config.spec,
         '--reporter=line',
       ],
       {
@@ -144,6 +247,7 @@ async function runBaseline({ mode, repeat, rttMs }) {
       chartMode: config.chartMode,
       durationMs: Date.now() - startedAt,
       failed: false,
+      peerImplementation: config.peerImplementation,
       requestedRttMs: rttMs,
       repeat,
     }
@@ -156,6 +260,7 @@ async function runBaseline({ mode, repeat, rttMs }) {
       error: error instanceof Error ? error.message : String(error),
       experiment,
       failed: true,
+      peerImplementation: config.peerImplementation,
       requestedRttMs: rttMs,
       repeat,
     }
@@ -373,11 +478,12 @@ function svgChart(points) {
     )
     .join('\n')
 
+  const legendColumns = 2
   const legend = series
     .map(
       ({ color, label }, index) => `
-<line x1="${margin.left + index * 190}" y1="92" x2="${margin.left + 34 + index * 190}" y2="92" stroke="${color}" stroke-width="3" />
-<text x="${margin.left + 44 + index * 190}" y="97">${label}</text>`,
+<line x1="${margin.left + (index % legendColumns) * 360}" y1="${92 + Math.floor(index / legendColumns) * 22}" x2="${margin.left + 34 + (index % legendColumns) * 360}" y2="${92 + Math.floor(index / legendColumns) * 22}" stroke="${color}" stroke-width="3" />
+<text x="${margin.left + 44 + (index % legendColumns) * 360}" y="${97 + Math.floor(index / legendColumns) * 22}">${label}</text>`,
     )
     .join('\n')
 
